@@ -13,20 +13,13 @@ export const Pagination = ({
 }: PaginationType) => {
     if (totalPage === 0) return null;
 
-    let pages: number[];
 
     const count = Math.min(7, totalPage);
 
-    if (page <= totalPage / 2) {
-        // Режим 1 і 2: перша сторінка або перша половина — показувати перші 7
-        pages = Array.from({ length: count }, (_, i) => i + 1);
-    } else {
-        // Режим 3 і 4: друга половина або остання — показувати останні 7
-        pages = Array.from(
-            { length: count },
-            (_, i) => totalPage - count + i + 1,
-        );
-    }
+    let start = page - Math.floor(count / 2);
+    start = Math.max(1, Math.min(start, totalPage - count + 1));
+
+    const pages = Array.from({ length: count }, (_, i) => start + i);
 
     return (
         <div className={styles.pagination}>

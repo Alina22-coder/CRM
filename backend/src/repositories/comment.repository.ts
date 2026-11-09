@@ -2,8 +2,11 @@ import IComment, { ICommentDto } from "../interfaces/IComment";
 import { CommentModel } from "../models/comment.model";
 
 class CommentRepository {
-    public createCommentToOrderById(data: ICommentDto): Promise<IComment> {
-        return CommentModel.create(data);
+    public async createCommentToOrderById(
+        data: ICommentDto,
+    ): Promise<IComment> {
+        const comment = await CommentModel.create(data);
+        return comment.populate("_userId", "name surname");
     }
 
     public getAllCommentsByOrderId(orderId: string): Promise<IComment[]> {

@@ -7,6 +7,7 @@ import { commentRepository } from "../repositories/comment.repository";
 import { Workbook } from "exceljs";
 import { applyAutoAssignDefaults } from "../helpers/applyAutoAssignDefaults";
 import { getManagerId } from "../helpers/getManagerId";
+import { isNewStatus } from "../helpers/isNewStatus";
 import { historyService } from "./history.service";
 import { telegramService } from "./telegram.service";
 import { notificationService } from "./notification.service";
@@ -105,8 +106,12 @@ class OrderService {
         const autoFields = applyAutoAssignDefaults(order, user, "edit");
         const updatedFields: Partial<IOrder> = { ...autoFields, ...update };
 
-        if (update.status === Status.NEW && !getManagerId(order.manager)) {
+        const statusProvided = "status" in update;
+        const settingNew = statusProvided && isNewStatus(update.status);
+
+        if (settingNew && !getManagerId(order.manager)) {
             delete updatedFields.manager;
+            updatedFields.status = order.status ?? null;
         }
 
         const resultingSum = updatedFields.sum ?? order.sum;
@@ -114,7 +119,7 @@ class OrderService {
             updatedFields.already_paid ?? order.already_paid;
 
         if (
-            !update.status &&
+            !statusProvided &&
             resultingSum > 0 &&
             resultingAlreadyPaid >= resultingSum &&
             order.status !== Status.AGREE
@@ -123,7 +128,10 @@ class OrderService {
         }
 
         const statusChanging =
-            !!updatedFields.status && updatedFields.status !== order.status;
+            (updatedFields.status !== undefined &&
+                isNewStatus(updatedFields.status) !==
+                    isNewStatus(order.status)) ||
+            (!!updatedFields.status && updatedFields.status !== order.status);
 
         if (statusChanging && updatedFields.status !== Status.DISAGREE) {
             updatedFields.disagree_reason = null;
@@ -153,7 +161,7 @@ class OrderService {
                 updatedFields.disagree_at = new Date();
             }
 
-            if (updatedFields.status === Status.NEW) {
+            if (isNewStatus(updatedFields.status)) {
                 updatedFields.manager = null;
             }
         }

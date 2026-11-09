@@ -1051,7 +1051,7 @@ const swaggerDocument: OpenAPIV3.Document = {
                 tags: ["Orders"],
                 summary: "Update an order by id",
                 description:
-                    "Ownership: once an order is assigned, only that user can update it — this applies to Admin as well. The first edit of a free (unassigned) order assigns it to the caller (including Admin). Unless the body sets status explicitly, an empty/New status becomes 'In work'. Editing a free order with an explicit status 'New' keeps it unassigned; changing the status to New clears the manager. If the body sets no status and the resulting sum > 0 and already_paid >= sum, the status becomes 'Agree'. Changing the status away from Disagree clears disagree_reason / disagree_reason_comment. An empty string for status, course, course_type or course_format is stored as null.",
+                    "Ownership: once an order is assigned, only that user can update it — this applies to Admin as well. The first edit of a free (unassigned) order assigns it to the caller (including Admin). Unless the body sets status explicitly, an empty/New status becomes 'In work'. Editing a free order with an explicit status 'New' (or an empty status, which is treated as New) keeps it unassigned and in New; changing the status to New (incl. an empty status) clears the manager. If the body sets no status and the resulting sum > 0 and already_paid >= sum, the status becomes 'Agree'. Changing the status away from Disagree clears disagree_reason / disagree_reason_comment. An empty string for status, course, course_type or course_format is stored as null.",
                 security: [{ bearerAuth: [] }],
                 parameters: [
                     { name: "id", in: "path", required: true, schema: { type: "string" } },
@@ -1120,7 +1120,7 @@ const swaggerDocument: OpenAPIV3.Document = {
                 },
                 responses: {
                     "200": {
-                        description: "Order updated successfully (manager is not populated)",
+                        description: "Order updated successfully (manager populated with _id, name, surname)",
                         content: {
                             "application/json": {
                                 schema: { $ref: "#/components/schemas/Order" },
@@ -1354,7 +1354,8 @@ const swaggerDocument: OpenAPIV3.Document = {
                 },
                 responses: {
                     "201": {
-                        description: "Comment created successfully",
+                        description:
+                            "Comment created successfully. Unlike the plain Comment schema, _userId is populated with the author's _id, name and surname.",
                         content: {
                             "application/json": {
                                 schema: { $ref: "#/components/schemas/Comment" },
@@ -3037,7 +3038,7 @@ const swaggerDocument: OpenAPIV3.Document = {
                             },
                         ],
                         description:
-                            "User assigned to this order. Populated with _id, name and surname only in GET /orders and GET /orders/{id}; other endpoints return the manager's id. Set automatically to the current user on first update or first comment (including by an Admin), by the auto-assign feature on creation, or explicitly via PATCH /orders/{id}/reassign (Admin only, any order). Once set, only that manager can edit, comment on or tag the order — tagging alone does not claim an unassigned order.",
+                            "User assigned to this order. Populated with _id, name and surname on every endpoint that returns an order (GET /orders, GET /orders/{id}, and the PATCH update / reassign / tags responses); only the statistics endpoints return a bare manager id. Set automatically to the current user on first update or first comment (including by an Admin), by the auto-assign feature on creation, or explicitly via PATCH /orders/{id}/reassign (Admin only, any order). Once set, only that manager can edit, comment on or tag the order — tagging alone does not claim an unassigned order.",
                     },
                     group: { type: "string", nullable: true },
                     tags: {

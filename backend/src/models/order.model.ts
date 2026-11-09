@@ -89,4 +89,14 @@ const orderSchema = new Schema({
     },
 });
 
+orderSchema.index({ created_at: -1 });
+
+orderSchema.index({ status: 1, created_at: -1 });
+
+orderSchema.index({ manager: 1, status: 1 });
+
+orderSchema.index({ email: 1 }, { sparse: true });
+
+orderSchema.index({ is_overdue: 1 });
+
 export const OrderModel = mongoose.model<IOrder>("order", orderSchema);

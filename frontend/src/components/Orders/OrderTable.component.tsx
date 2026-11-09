@@ -1,18 +1,14 @@
-import { type FC, useState, useEffect, useCallback } from "react";
+import { type FC, useState } from "react";
 import { createPortal } from "react-dom";
 import type { IOrder } from "../../interfaces/IOrder";
-import type { IComment } from "../../interfaces/IComment";
-import type { IStatistic } from "../../interfaces/IStatistic";
 import { STATUSES } from "../../constants/status.constant";
 import { DISAGREE_REASONS } from "../../constants/disagreeReason.constant";
 import styles from "./OrderTable.module.scss";
 import { useCurrentUser } from "../../hooks/useCurrectUser";
 import { orderService } from "../../services/orders.service";
-import userService from "../../services/users.service";
 import { TagInput } from "../ui/tag/TagInput.ui";
 import { EditOrderModal } from "../Modal/EditOrderModal.component";
 import { toast } from "sonner";
-import type { IHistory } from "../../interfaces/IHistory";
 import {
     formatHistoryAction,
     formatHistoryValueChange,
@@ -20,8 +16,11 @@ import {
     getHistoryTypeMeta,
     isHiddenHistoryEntry,
 } from "../../helpers/formatHistoryEntry";
-import type { ITask } from "../../interfaces/ITask";
 import { taskService } from "../../services/task.service";
+import { useOrderState } from "./hooks/useOrderState";
+import { useExpandedOrderData } from "./hooks/useExpandedOrderData";
+import { useManagerTooltip } from "./hooks/useManagerTooltip";
+import { useStatusDraft } from "./hooks/useStatusDraft";
 
 type OrderPropType = {
     order: IOrder;
@@ -51,89 +50,38 @@ export const OrderTable: FC<OrderPropType> = ({
     onExpand,
 }) => {
     const user = useCurrentUser();
+
+    const { currentOrder, setCurrentOrder, refreshOrder } =
+        useOrderState(order);
+    const {
+        comments,
+        setComments,
+        history,
+        loadHistory,
+        tasks,
+        setTasks,
+        loadTasks,
+    } = useExpandedOrderData(order, expanded);
+    const managerTooltip = useManagerTooltip(currentOrder.manager);
+    const {
+        statusDraft,
+        setStatusDraft,
+        disagreeReason,
+        setDisagreeReason,
+        disagreeComment,
+        setDisagreeComment,
+        isCustomReason,
+        setIsCustomReason,
+        statusChanged,
+        isDisagreeSelected,
+    } = useStatusDraft(currentOrder);
+
     const [text, setText] = useState("");
-    const [comments, setComments] = useState<IComment[]>([]);
-    const [history, setHistory] = useState<IHistory[]>([])
-
-    const [currentOrder, setCurrentOrder] = useState(order);
-    const [syncedOrder, setSyncedOrder] = useState(order);
-
-    if (order !== syncedOrder) {
-        setSyncedOrder(order);
-        setCurrentOrder(order);
-    }
-
-    const [tooltipVisible, setTooltipVisible] = useState(false);
-    const [managerInfo, setManagerInfo] = useState<{
-        name: string;
-        surname: string;
-        email: string;
-        is_active: boolean;
-        last_login: Date | null;
-        _id: string;
-    } | null>(null);
-    const [managerStat, setManagerStat] = useState<IStatistic | null>(null);
     const [isCommenting, setIsCommenting] = useState(false);
-
-    const managerId = currentOrder.manager?._id;
-    const [prevManagerId, setPrevManagerId] = useState(managerId);
-
-    if (managerId !== prevManagerId) {
-        setPrevManagerId(managerId);
-        setManagerInfo(null);
-        setManagerStat(null);
-    }
-
-    const [statusDraft, setStatusDraft] = useState(order.status ?? "");
-    const [disagreeReason, setDisagreeReason] = useState(
-        order.disagree_reason ?? "",
-    );
-    const [disagreeComment, setDisagreeComment] = useState(
-        order.disagree_reason_comment ?? "",
-    );
-    const [isCustomReason, setIsCustomReason] = useState(false);
-    const [statusSource, setStatusSource] = useState(currentOrder);
-
-    if (
-        currentOrder.status !== statusSource.status ||
-        currentOrder.disagree_reason !== statusSource.disagree_reason ||
-        currentOrder.disagree_reason_comment !==
-            statusSource.disagree_reason_comment
-    ) {
-        setStatusSource(currentOrder);
-        setStatusDraft(currentOrder.status ?? "");
-        setDisagreeReason(currentOrder.disagree_reason ?? "");
-        setDisagreeComment(currentOrder.disagree_reason_comment ?? "");
-    }
-
-    const [tasks, setTasks] = useState<ITask[]>([]);
+    const [isEditOpen, setIsEditOpen] = useState(false);
     const [taskTitle, setTaskTitle] = useState("");
     const [taskDueDate, setTaskDueDate] = useState("");
     const [isCreatingTask, setIsCreatingTask] = useState(false);
-
-    const loadHistory = useCallback(() => {
-        orderService.getHistoryByOrderId(order._id).then((res) => {
-            setHistory(res.data ?? []);
-        });
-    }, [order._id]);
-
-    const loadTasks = useCallback(() => {
-        taskService.getAllTasksByOrderId(order._id).then((res) => {
-            setTasks(res.data ?? []);
-        });
-    }, [order._id]);
-
-    useEffect(() => {
-        if (!expanded) return;
-        orderService.getOrderById(order._id).then((res) => {
-            setComments(res.data.comments ?? []);
-        });
-        loadHistory();
-        loadTasks();
-    }, [expanded, order, loadHistory, loadTasks]);
-
-    const isDisagreeSelected = statusDraft === "Disagree";
-    const statusChanged = statusDraft !== (currentOrder.status ?? "");
 
     const addComment = () => {
         if (!text.trim() || isCommenting) return;
@@ -164,9 +112,7 @@ export const OrderTable: FC<OrderPropType> = ({
                 setText("");
                 loadHistory();
 
-                return orderService.getOrderById(order._id).then((updated) => {
-                    setCurrentOrder(updated.data);
-                });
+                return refreshOrder();
             })
             .catch(() => {
                 toast.error("Failed to add comment");
@@ -175,8 +121,6 @@ export const OrderTable: FC<OrderPropType> = ({
                 setIsCommenting(false);
             });
     };
-
-    const [isEditOpen, setIsEditOpen] = useState(false);
 
     const createTask = () => {
         if (!taskTitle.trim() || !taskDueDate || !user?._id || isCreatingTask)
@@ -242,36 +186,20 @@ export const OrderTable: FC<OrderPropType> = ({
                 </td>
                 <td
                     className={styles.order__manager}
-                    onMouseEnter={() => {
-                        setTooltipVisible(true);
-                        if (currentOrder.manager && !managerInfo) {
-                            userService
-                                .getUserById(currentOrder.manager._id)
-                                .then((res) => {
-                                    const found = res.data;
-                                    if (found) {
-                                        setManagerInfo(found);
-                                        return userService.getStatisticByManager(
-                                            found._id,
-                                        );
-                                    }
-                                })
-                                .then((res) => res && setManagerStat(res.data));
-                        }
-                    }}
-                    onMouseLeave={() => setTooltipVisible(false)}
+                    onMouseEnter={managerTooltip.show}
+                    onMouseLeave={managerTooltip.hide}
                 >
                     {currentOrder.manager
                         ? `${currentOrder.manager.name} ${currentOrder.manager.surname}`
                         : ""}
-                    {tooltipVisible && currentOrder.manager && (
+                    {managerTooltip.visible && currentOrder.manager && (
                         <div className={styles.manager__tooltip}>
                             <div className={styles.manager__tooltip__header}>
                                 <div
                                     className={styles.manager__tooltip__avatar}
                                 >
-                                    {managerInfo
-                                        ? `${managerInfo.name.charAt(0).toUpperCase()}${managerInfo.surname.charAt(0).toUpperCase()}`
+                                    {managerTooltip.info
+                                        ? `${managerTooltip.info.name.charAt(0).toUpperCase()}${managerTooltip.info.surname.charAt(0).toUpperCase()}`
                                         : "?"}
                                 </div>
                                 <div>
@@ -280,8 +208,8 @@ export const OrderTable: FC<OrderPropType> = ({
                                             styles.manager__tooltip__name
                                         }
                                     >
-                                        {managerInfo
-                                            ? `${managerInfo.name} ${managerInfo.surname}`
+                                        {managerTooltip.info
+                                            ? `${managerTooltip.info.name} ${managerTooltip.info.surname}`
                                             : `${currentOrder.manager.name} ${currentOrder.manager.surname}`}
                                     </div>
                                     <div
@@ -290,8 +218,8 @@ export const OrderTable: FC<OrderPropType> = ({
                                         }
                                     >
                                         Manager ·{" "}
-                                        {managerInfo
-                                            ? managerInfo.is_active
+                                        {managerTooltip.info
+                                            ? managerTooltip.info.is_active
                                                 ? "Active"
                                                 : "Inactive"
                                             : "—"}
@@ -313,7 +241,7 @@ export const OrderTable: FC<OrderPropType> = ({
                                             styles.manager__tooltip__row__value
                                         }
                                     >
-                                        {managerStat?.total ?? "—"}
+                                        {managerTooltip.stat?.total ?? "—"}
                                     </span>
                                 </div>
 
@@ -332,7 +260,7 @@ export const OrderTable: FC<OrderPropType> = ({
                                             ]
                                         }
                                     >
-                                        {managerStat?.Agree ?? 0}
+                                        {managerTooltip.stat?.Agree ?? 0}
                                     </span>
                                 </div>
 
@@ -349,9 +277,9 @@ export const OrderTable: FC<OrderPropType> = ({
                                             styles.manager__tooltip__row__value
                                         }
                                     >
-                                        {managerInfo?.last_login
+                                        {managerTooltip.info?.last_login
                                             ? new Date(
-                                                managerInfo.last_login,
+                                                managerTooltip.info.last_login,
                                             ).toLocaleDateString()
                                             : "Never"}
                                     </span>
@@ -808,9 +736,7 @@ export const OrderTable: FC<OrderPropType> = ({
                         order={currentOrder}
                         onClose={() => setIsEditOpen(false)}
                         onSuccess={() => {
-                            orderService.getOrderById(order._id).then((res) => {
-                                setCurrentOrder(res.data);
-                            });
+                            refreshOrder();
                             loadHistory();
                             setIsEditOpen(false);
                         }}

@@ -93,7 +93,9 @@ class OrderRepository {
         orderId: string,
         update: Partial<IOrder>,
     ): Promise<IOrder | null> {
-        return OrderModel.findByIdAndUpdate(orderId, update, { new: true });
+        return OrderModel.findByIdAndUpdate(orderId, update, {
+            new: true,
+        }).populate("manager", "name surname");
     }
 
     // Orders without a status are counted as New, same as the New filter.
