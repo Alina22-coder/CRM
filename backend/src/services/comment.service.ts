@@ -8,6 +8,7 @@ import { orderRepository } from "../repositories/order.repository";
 import { userRepository } from "../repositories/user.repository";
 import { applyAutoAssignDefaults } from "../helpers/applyAutoAssignDefaults";
 import { getManagerId } from "../helpers/getManagerId";
+import { isNewStatus } from "../helpers/isNewStatus";
 import { historyService } from "./history.service";
 import { telegramService } from "./telegram.service";
 import { notificationService } from "./notification.service";
@@ -57,6 +58,10 @@ class CommentService {
 
             update.status_updated_at = new Date();
             update.is_overdue = false;
+
+            if (isNewStatus(statusUpdate!.status)) {
+                update.manager = null;
+            }
         } else if (order.is_overdue) {
             update.is_overdue = false;
         }
