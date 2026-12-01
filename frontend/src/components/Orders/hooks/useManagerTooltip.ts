@@ -1,7 +1,9 @@
 import { useState } from "react";
 import type { IOrderManager } from "../../../interfaces/IOrder";
 import type { IStatistic } from "../../../interfaces/IStatistic";
+import type { IUser } from "../../../interfaces/IUser";
 import userService from "../../../services/users.service";
+import RoleEnum from "../../../enums/role.enum";
 
 type ManagerInfo = {
     _id: string;
@@ -12,8 +14,16 @@ type ManagerInfo = {
     last_login: Date | null;
 };
 
-export const useManagerTooltip = (manager: IOrderManager | null | undefined) => {
+export const useManagerTooltip = (
+    manager: IOrderManager | null | undefined,
+    currentUser: IUser | null | undefined,
+) => {
     const managerId = manager?._id;
+
+    const canViewDetails =
+        !!currentUser &&
+        !!managerId &&
+        (currentUser.role === RoleEnum.Admin || currentUser._id === managerId);
 
     const [visible, setVisible] = useState(false);
     const [info, setInfo] = useState<ManagerInfo | null>(null);
@@ -28,10 +38,10 @@ export const useManagerTooltip = (manager: IOrderManager | null | undefined) => 
 
     const show = () => {
         setVisible(true);
-        if (!managerId || info) return;
+        if (!canViewDetails || info) return;
 
         userService
-            .getUserById(managerId)
+            .getUserById(managerId!)
             .then((res) => {
                 const found = res.data;
                 if (found) {
@@ -39,10 +49,14 @@ export const useManagerTooltip = (manager: IOrderManager | null | undefined) => 
                     return userService.getStatisticByManager(found._id);
                 }
             })
-            .then((res) => res && setStat(res.data));
+            .then((res) => res && setStat(res.data))
+            .catch(() => {
+                setInfo(null);
+                setStat(null);
+            });
     };
 
     const hide = () => setVisible(false);
 
-    return { visible, info, stat, show, hide };
+    return { visible, info, stat, canViewDetails, show, hide };
 };

@@ -19,6 +19,10 @@ class TaskRepository {
             .populate("order", "name surname email");
     }
 
+    public getById(taskId: string): Promise<ITask | null> {
+        return TaskModel.findById(taskId);
+    }
+
     public markDone(taskId: string): Promise<ITask | null> {
         return TaskModel.findByIdAndUpdate(
             taskId,

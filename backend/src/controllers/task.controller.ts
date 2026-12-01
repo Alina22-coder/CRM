@@ -7,10 +7,12 @@ class TaskController {
     public async createTask(req: Request, res: Response, next: NextFunction) {
         try {
             const orderId = req.params.id as string;
+            const { userId } = res.locals.tokenPayload as ITokenPayload;
             const { title, assignee, dueDate } = req.body;
 
             const data = await taskService.createTask(
                 orderId,
+                userId,
                 assignee,
                 title,
                 dueDate,
@@ -49,7 +51,8 @@ class TaskController {
     public async markDone(req: Request, res: Response, next: NextFunction) {
         try {
             const taskId = req.params.taskId as string;
-            const data = await taskService.markDone(taskId);
+            const { userId } = res.locals.tokenPayload as ITokenPayload;
+            const data = await taskService.markDone(taskId, userId);
             res.status(StatusCodes.OK).json(data);
         } catch (e) {
             next(e);

@@ -6,9 +6,10 @@ import Status from "../enums/status.enum";
 import { commentRepository } from "../repositories/comment.repository";
 import { orderRepository } from "../repositories/order.repository";
 import { userRepository } from "../repositories/user.repository";
-import { applyAutoAssignDefaults } from "../helpers/applyAutoAssignDefaults";
+import { assertOrderAccess } from "../helpers/assertOrderAccess";
+import { resolveOrderStatusUpdate } from "../helpers/resolveOrderStatusUpdate";
+import { persistOrderClaimOrUpdate } from "../helpers/persistOrderClaimOrUpdate";
 import { getManagerId } from "../helpers/getManagerId";
-import { isNewStatus } from "../helpers/isNewStatus";
 import { historyService } from "./history.service";
 import { telegramService } from "./telegram.service";
 import { notificationService } from "./notification.service";
@@ -36,45 +37,47 @@ class CommentService {
             throw new ApiError("User not found", StatusCodes.NOT_FOUND);
         }
 
-        const autoUpdate = applyAutoAssignDefaults(order, user, "comment");
+        const { isFree } = assertOrderAccess(order, user);
 
-        const update: Partial<IOrder> = { ...autoUpdate };
-        const statusChanging =
-            !!statusUpdate?.status && statusUpdate.status !== order.status;
+        const statusProvided = !!statusUpdate?.status;
+        const { fields: statusFields, releaseToNew } = resolveOrderStatusUpdate(
+            order,
+            {
+                statusProvided,
+                status: statusUpdate?.status,
+                disagree_reason: statusUpdate?.disagree_reason,
+                disagree_reason_comment: statusUpdate?.disagree_reason_comment,
+                resultingSum: order.sum,
+                resultingAlreadyPaid: order.already_paid,
+            },
+        );
 
-        if (statusChanging) {
-            update.status = statusUpdate!.status;
+        const update: Partial<IOrder> = { ...statusFields };
 
-            if (statusUpdate!.status === Status.DISAGREE) {
-                update.disagree_reason = statusUpdate!.disagree_reason ?? null;
-                update.disagree_reason_comment =
-                    statusUpdate!.disagree_reason_comment ?? null;
-                update.disagree_at = new Date();
-            } else {
-                update.disagree_reason = null;
-                update.disagree_reason_comment = null;
-                update.disagree_at = null;
+        if (releaseToNew) {
+            update.manager = null;
+        } else if (isFree) {
+            update.manager = userId;
+
+            if (update.status === undefined) {
+                update.status = Status.IN_WORK;
+                update.status_updated_at = new Date();
+                update.is_overdue = false;
             }
-
-            update.status_updated_at = new Date();
-            update.is_overdue = false;
-
-            if (isNewStatus(statusUpdate!.status)) {
-                update.manager = null;
-            }
-        } else if (order.is_overdue) {
-            update.is_overdue = false;
         }
 
-        const resultingStatus = update.status ?? order.status;
-        const resultingReason = statusChanging
-            ? update.disagree_reason
-            : update.disagree_reason ?? order.disagree_reason;
-
-        if (resultingStatus === Status.DISAGREE && !resultingReason) {
-            throw new ApiError(
-                "Disagree reason is required when status is Disagree",
-                StatusCodes.BAD_REQUEST,
+        if (Object.keys(update).length) {
+            await persistOrderClaimOrUpdate(
+                orderId,
+                userId,
+                update,
+                isFree,
+            );
+            await historyService.logOrderChanges(
+                orderId,
+                userId,
+                order.toObject(),
+                update,
             );
         }
 
@@ -83,16 +86,6 @@ class CommentService {
             _orderId: orderId,
             _userId: userId,
         });
-
-        if (Object.keys(update).length) {
-            await orderRepository.updateOrderById(orderId, update);
-            await historyService.logOrderChanges(
-                orderId,
-                userId,
-                order.toObject(),
-                update,
-            );
-        }
 
         await historyService.logCommentAdded(orderId, userId);
 

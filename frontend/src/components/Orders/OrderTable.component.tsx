@@ -62,7 +62,7 @@ export const OrderTable: FC<OrderPropType> = ({
         setTasks,
         loadTasks,
     } = useExpandedOrderData(order, expanded);
-    const managerTooltip = useManagerTooltip(currentOrder.manager);
+    const managerTooltip = useManagerTooltip(currentOrder.manager, user);
     const {
         statusDraft,
         setStatusDraft,
@@ -114,8 +114,10 @@ export const OrderTable: FC<OrderPropType> = ({
 
                 return refreshOrder();
             })
-            .catch(() => {
-                toast.error("Failed to add comment");
+            .catch((err) => {
+                toast.error(
+                    err.response?.data?.message ?? "Failed to add comment",
+                );
             })
             .finally(() => {
                 setIsCommenting(false);
@@ -138,8 +140,10 @@ export const OrderTable: FC<OrderPropType> = ({
                 setTaskTitle("");
                 setTaskDueDate("");
             })
-            .catch(() => {
-                toast.error("Failed to create task");
+            .catch((err) => {
+                toast.error(
+                    err.response?.data?.message ?? "Failed to create task",
+                );
             })
             .finally(() => {
                 setIsCreatingTask(false);
@@ -150,7 +154,11 @@ export const OrderTable: FC<OrderPropType> = ({
         taskService
             .markDone(taskId)
             .then(() => loadTasks())
-            .catch(() => toast.error("Failed to update task"));
+            .catch((err) =>
+                toast.error(
+                    err.response?.data?.message ?? "Failed to update task",
+                ),
+            );
     };
 
     return (
@@ -217,16 +225,19 @@ export const OrderTable: FC<OrderPropType> = ({
                                             styles.manager__tooltip__role
                                         }
                                     >
-                                        Manager ·{" "}
+                                        Manager
                                         {managerTooltip.info
-                                            ? managerTooltip.info.is_active
-                                                ? "Active"
-                                                : "Inactive"
-                                            : "—"}
+                                            ? ` · ${
+                                                  managerTooltip.info.is_active
+                                                      ? "Active"
+                                                      : "Inactive"
+                                              }`
+                                            : ""}
                                     </div>
                                 </div>
                             </div>
 
+                            {managerTooltip.canViewDetails && (
                             <div className={styles.manager__tooltip__rows}>
                                 <div className={styles.manager__tooltip__row}>
                                     <span
@@ -285,6 +296,7 @@ export const OrderTable: FC<OrderPropType> = ({
                                     </span>
                                 </div>
                             </div>
+                            )}
                         </div>
                     )}
                 </td>

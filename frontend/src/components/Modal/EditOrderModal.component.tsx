@@ -148,8 +148,14 @@ export const EditOrderModal = ({
     }, [order._id]);
 
     useEffect(() => {
-        groupService.getAllGroups().then((res) => setGroups(res.data));
-    }, []);
+        groupService.getAllGroups().then((res) => {
+            setGroups(res.data);
+            if (order.group) {
+                setValue("group", order.group);
+            }
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [order._id]);
 
     useEffect(() => {
         if (!isAdmin) return;

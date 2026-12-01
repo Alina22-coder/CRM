@@ -5,9 +5,10 @@ import ApiError from "../errors/api.error";
 import StatusCodes from "../enums/status-codes.enum";
 import { commentRepository } from "../repositories/comment.repository";
 import { Workbook } from "exceljs";
-import { applyAutoAssignDefaults } from "../helpers/applyAutoAssignDefaults";
+import { assertOrderAccess } from "../helpers/assertOrderAccess";
+import { resolveOrderStatusUpdate } from "../helpers/resolveOrderStatusUpdate";
+import { persistOrderClaimOrUpdate } from "../helpers/persistOrderClaimOrUpdate";
 import { getManagerId } from "../helpers/getManagerId";
-import { isNewStatus } from "../helpers/isNewStatus";
 import { historyService } from "./history.service";
 import { telegramService } from "./telegram.service";
 import { notificationService } from "./notification.service";
@@ -103,72 +104,20 @@ class OrderService {
             throw new ApiError("User not found", StatusCodes.NOT_FOUND);
         }
 
-        const autoFields = applyAutoAssignDefaults(order, user, "edit");
-        const updatedFields: Partial<IOrder> = { ...autoFields, ...update };
+        const { isFree } = assertOrderAccess(order, user);
 
-        const statusProvided = "status" in update;
-        const settingNew = statusProvided && isNewStatus(update.status);
+        const updatedFields = this.buildOrderUpdate(
+            order,
+            update,
+            isFree,
+            userId,
+        );
 
-        if (settingNew && !getManagerId(order.manager)) {
-            delete updatedFields.manager;
-            updatedFields.status = order.status ?? null;
-        }
-
-        const resultingSum = updatedFields.sum ?? order.sum;
-        const resultingAlreadyPaid =
-            updatedFields.already_paid ?? order.already_paid;
-
-        if (
-            !statusProvided &&
-            resultingSum > 0 &&
-            resultingAlreadyPaid >= resultingSum &&
-            order.status !== Status.AGREE
-        ) {
-            updatedFields.status = Status.AGREE;
-        }
-
-        const statusChanging =
-            (updatedFields.status !== undefined &&
-                isNewStatus(updatedFields.status) !==
-                    isNewStatus(order.status)) ||
-            (!!updatedFields.status && updatedFields.status !== order.status);
-
-        if (statusChanging && updatedFields.status !== Status.DISAGREE) {
-            updatedFields.disagree_reason = null;
-            updatedFields.disagree_reason_comment = null;
-            updatedFields.disagree_at = null;
-        }
-
-        const resultingStatus = updatedFields.status ?? order.status;
-        const enteringDisagree =
-            statusChanging && updatedFields.status === Status.DISAGREE;
-        const resultingReason = enteringDisagree
-            ? update.disagree_reason
-            : updatedFields.disagree_reason ?? order.disagree_reason;
-
-        if (resultingStatus === Status.DISAGREE && !resultingReason) {
-            throw new ApiError(
-                "Disagree reason is required when status is Disagree",
-                StatusCodes.BAD_REQUEST,
-            );
-        }
-
-        if (statusChanging) {
-            updatedFields.status_updated_at = new Date();
-            updatedFields.is_overdue = false;
-
-            if (updatedFields.status === Status.DISAGREE) {
-                updatedFields.disagree_at = new Date();
-            }
-
-            if (isNewStatus(updatedFields.status)) {
-                updatedFields.manager = null;
-            }
-        }
-
-        const updatedOrder = await orderRepository.updateOrderById(
+        const updatedOrder = await persistOrderClaimOrUpdate(
             orderId,
+            userId,
             updatedFields,
+            isFree,
         );
 
         await historyService.logOrderChanges(
@@ -212,6 +161,45 @@ class OrderService {
         return updatedOrder;
     }
 
+    private buildOrderUpdate(
+        order: IOrder,
+        update: Partial<IOrder>,
+        isFree: boolean,
+        userId: string,
+    ): Partial<IOrder> {
+        const statusProvided = "status" in update;
+        const resultingSum = update.sum ?? order.sum;
+        const resultingAlreadyPaid = update.already_paid ?? order.already_paid;
+
+        const { fields: statusFields, releaseToNew } = resolveOrderStatusUpdate(
+            order,
+            {
+                statusProvided,
+                status: update.status,
+                disagree_reason: update.disagree_reason,
+                disagree_reason_comment: update.disagree_reason_comment,
+                resultingSum,
+                resultingAlreadyPaid,
+            },
+        );
+
+        const updatedFields: Partial<IOrder> = { ...update, ...statusFields };
+
+        if (releaseToNew) {
+            updatedFields.manager = null;
+        } else if (isFree) {
+            updatedFields.manager = userId;
+
+            if (updatedFields.status === undefined) {
+                updatedFields.status = Status.IN_WORK;
+                updatedFields.status_updated_at = new Date();
+                updatedFields.is_overdue = false;
+            }
+        }
+
+        return updatedFields;
+    }
+
     public async updateOrderTags(orderId: string, tags: string[], userId: string) {
         const order = await orderRepository.getOrderById(orderId);
 
@@ -248,6 +236,14 @@ class OrderService {
         }
 
         const previousManagerId = getManagerId(order.manager);
+
+        if (previousManagerId && previousManagerId !== adminUserId) {
+            throw new ApiError(
+                "This order is already taken by another manager and cannot be reassigned",
+                StatusCodes.FORBIDDEN,
+            );
+        }
+
         const updatedOrder = await orderRepository.updateOrderById(orderId, {
             manager: managerId,
         });

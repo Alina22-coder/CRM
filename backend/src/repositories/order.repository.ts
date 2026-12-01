@@ -63,6 +63,21 @@ class OrderRepository {
         return filter;
     }
 
+    private buildSort(order?: string): Record<string, 1 | -1> {
+        if (!order) {
+            return { created_at: -1, _id: -1 };
+        }
+
+        const sortField = order.startsWith("-") ? order.slice(1) : order;
+        const sortDir: 1 | -1 = order.startsWith("-") ? -1 : 1;
+
+        if (sortField === "_id") {
+            return { _id: sortDir };
+        }
+
+        return { [sortField]: sortDir, _id: sortDir };
+    }
+
     public async getAllOrders(
         query: IOrderQuery,
         managerId?: string,
@@ -70,12 +85,11 @@ class OrderRepository {
         const { page, pageSize, order } = query;
         const filter = this.buildFilter(query, managerId);
 
-        const sortField = order?.startsWith("-") ? order.slice(1) : order;
-        const sortDir = order?.startsWith("-") ? -1 : 1;
+        const sort = this.buildSort(order);
 
         const [data, total] = await Promise.all([
             OrderModel.find(filter)
-                .sort(sortField ? { [sortField]: sortDir } : { created_at: -1 })
+                .sort(sort)
                 .skip((page - 1) * pageSize)
                 .limit(pageSize)
                 .populate("manager", "name surname"),
@@ -98,7 +112,21 @@ class OrderRepository {
         }).populate("manager", "name surname");
     }
 
-    // Orders without a status are counted as New, same as the New filter.
+    public claimOrder(
+        orderId: string,
+        managerId: string,
+        extraUpdate: Partial<IOrder> = {},
+    ): Promise<IOrder | null> {
+        return OrderModel.findOneAndUpdate(
+            {
+                _id: orderId,
+                $or: [{ manager: null }, { manager: { $exists: false } }],
+            },
+            { manager: managerId, ...extraUpdate },
+            { new: true },
+        ).populate("manager", "name surname");
+    }
+
     private async countByStatus(
         match: QueryFilter<IOrder> = {},
     ): Promise<Record<string, number>> {
@@ -281,11 +309,10 @@ class OrderRepository {
     ): Promise<IOrder[]> {
         const { order } = query;
         const filter = this.buildFilter(query, managerId);
-        const sortField = order?.startsWith("-") ? order.slice(1) : order;
-        const sortDir = order?.startsWith("-") ? -1 : 1;
+        const sort = this.buildSort(order);
 
         const data = await OrderModel.find(filter)
-            .sort(sortField ? { [sortField]: sortDir } : { created_at: -1 })
+            .sort(sort)
             .populate("manager", "name surname")
             .lean<IOrder[]>();
 
